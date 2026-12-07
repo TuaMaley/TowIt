@@ -38,7 +38,7 @@ export class OpsMessagesController {
     const s = status ? parse(z.enum(['pending', 'sent', 'failed', 'skipped']), status) : null;
     return this.db.query(
       `SELECT id, channel, user_id, to_phone, status, attempts, last_error,
-              CASE WHEN message ~ 'code is [0-9]{6}' THEN regexp_replace(message, '[0-9]{6}', '******') ELSE message END AS message,
+              regexp_replace(message, 'code is [0-9]{6}', 'code is ******', 'g') AS message,
               created_at, sent_at
          FROM notifications WHERE ($1::text IS NULL OR status=$1) ORDER BY id DESC LIMIT 100`, [s]);
   }
