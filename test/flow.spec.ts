@@ -2,6 +2,9 @@
 // Needs TEST_DATABASE_URL pointing at an empty, throwaway database (it is wiped on each run).
 process.env.NODE_ENV = 'test';
 process.env.EXPOSE_OTP = 'true';
+process.env.PAYMENT_GATEWAY = 'mock';
+process.env.SMS_PROVIDER = 'log';
+process.env.FCM_SERVICE_ACCOUNT = '';
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://towit@localhost:5433/towit_test';
 
 import { INestApplication } from '@nestjs/common';

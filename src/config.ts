@@ -14,4 +14,16 @@ export const config = {
   dispatchRadiusKm: Number(process.env.DISPATCH_RADIUS_KM ?? 40),
   // Show OTP codes in API responses (development only)
   exposeOtp: process.env.EXPOSE_OTP === 'true',
+
+  // Messaging. SMS_PROVIDER: 'log' (print only, for development), 'hubtel' or 'mnotify'
+  smsProvider: (process.env.SMS_PROVIDER ?? 'log') as 'log' | 'hubtel' | 'mnotify',
+  smsSenderId: process.env.SMS_SENDER_ID ?? 'TowIt', // max 11 characters, approved by the SMS provider
+  hubtelClientId: process.env.HUBTEL_CLIENT_ID ?? '',
+  hubtelClientSecret: process.env.HUBTEL_CLIENT_SECRET ?? '',
+  mnotifyApiKey: process.env.MNOTIFY_API_KEY ?? '',
+  // Firebase service account JSON (the whole file, as one line) for push notifications
+  fcmServiceAccount: process.env.FCM_SERVICE_ACCOUNT ?? '',
+  // Comma-separated phones that get ops alerts by SMS, e.g. 0243072801,0200000002
+  opsAlertPhones: (process.env.OPS_ALERT_PHONES ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+  messageMaxAttempts: Number(process.env.MESSAGE_MAX_ATTEMPTS ?? 5),
 };

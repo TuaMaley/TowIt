@@ -7,10 +7,9 @@ API for Tow It, an on-demand towing and roadside-assist marketplace for Ghana. I
 ## Run it locally
 
 ```bash
-cp .env.example .env            # then edit values
+cp .env.example .env            # then edit values (the app reads .env itself)
 docker compose up -d db         # or use any PostgreSQL 16
 npm install
-export $(grep -v '^#' .env | xargs)
 npm run migrate && npm run seed
 npm run dev                     # http://localhost:3000/health
 ```
@@ -28,7 +27,7 @@ createdb towit_test
 TEST_DATABASE_URL=postgres://towit:towit@localhost:5432/towit_test npm test
 ```
 
-They cover sign-in, quotes, a full tow from booking to payout and rating, dispatch moving on after declines and timeouts and then handing off to ops, manual dispatch, failed payments, late cancellation with a call-out fee, provider approval, and a dispute with a partial refund.
+They cover sign-in, quotes, SMS and push delivery with retries, a full tow from booking to payout and rating, dispatch moving on after declines and timeouts and then handing off to ops, manual dispatch, failed payments, late cancellation with a call-out fee, provider approval, and a dispute with a partial refund.
 
 ## How a job moves
 
@@ -72,6 +71,8 @@ All routes need `Authorization: Bearer <token>` except auth, health and the paym
 | Ops | `POST /v1/ops/jobs/:id/assign`, `/cancel` | Manual dispatch |
 | Ops | `GET /v1/ops/providers`, `POST .../documents/:kind/verify`, `.../approve`, `/reject`, `/suspend` | Provider vetting |
 | Ops | `GET /v1/ops/disputes`, `POST /v1/ops/disputes/:id/resolve` | Disputes |
+| Ops | `GET /v1/ops/messages`, `/v1/ops/messages/summary` | SMS and push delivery |
+| Anyone signed in | `POST /v1/devices`, `DELETE /v1/devices/:token` | Register a phone for push |
 
 ## Code map
 
@@ -87,11 +88,24 @@ All routes need `Authorization: Bearer <token>` except auth, health and the paym
 | `src/payments/` | Paystack and mock gateways, holds, settlement, refunds, webhook |
 | `src/providers/providers.ts` | Provider onboarding, availability, location, offers |
 | `src/ops/ops.ts` | Operations console API |
-| `src/notifications/` | Outbox of SMS, push and ops alerts |
+| `src/notifications/` | Message outbox and sender (Hubtel, mNotify, Firebase), device registration |
+
+## Messages (SMS and push)
+
+Every message is written to the `notifications` table in the same transaction as the change it describes, then a sender inside the app delivers it within a few seconds:
+
+- **SMS** through Hubtel or mNotify (`SMS_PROVIDER`). Numbers are sent in international form (0244123456 → 233244123456) from the sender name `SMS_SENDER_ID`, which the provider must approve first.
+- **Push** through Firebase Cloud Messaging when `FCM_SERVICE_ACCOUNT` is set. The apps register their token with `POST /v1/devices` after sign-in and remove it with `DELETE /v1/devices/:token` on sign-out. Dead tokens are removed automatically.
+- **Ops alerts** (a job nobody took, a new dispute) appear in the console and are texted to `OPS_ALERT_PHONES`.
+- **Failures** are retried after 30 s, 60 s, 90 s… and marked `failed` after `MESSAGE_MAX_ATTEMPTS`. Sign-in codes that can't go out within 5 minutes are dropped. Ops can see delivery at `GET /v1/ops/messages?status=failed` and `GET /v1/ops/messages/summary` (codes are masked).
+- **Sign-in codes** are limited to one request per number per minute.
+
+**Going live with real sign-in:** set `SMS_PROVIDER` and its keys, check that a code arrives on your phone, then set `EXPOSE_OTP=false` and change `JWT_SECRET` (this signs everyone out, including any test tokens).
+
+With `SMS_PROVIDER=log`, messages are printed to the server log instead of sent.
 
 ## Not built yet
 
-- **Sending messages:** notifications are written to the `notifications` table; a worker still needs to send them through Hubtel or mNotify (SMS) and Firebase Cloud Messaging (push).
 - **Live tracking for the apps:** providers post GPS to `/v1/provider/location`; apps currently poll `GET /v1/jobs/:id`. Add WebSockets for smoother tracking.
 - **Daily payouts:** payouts are recorded as `scheduled`; a daily job should pay them with Paystack Transfers to each provider's MoMo wallet and mark them `paid`.
 - **Ghana Card and DVLA checks:** ops verify documents by hand. Plug in a KYC vendor (for example Sumsub or Dojah) for Ghana Card PIN + selfie checks.

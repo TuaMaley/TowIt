@@ -1,6 +1,6 @@
 import {
   CanActivate, Controller, createParamDecorator, ExecutionContext, ForbiddenException, Injectable,
-  Post, Body, SetMetadata, UnauthorizedException, HttpCode,
+  Post, Body, SetMetadata, UnauthorizedException, HttpCode, HttpException, HttpStatus,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { createHash, randomInt } from 'crypto';
@@ -55,13 +55,16 @@ export class AuthController {
   @Public() @Post('otp/request') @HttpCode(200)
   async request(@Body() body: unknown) {
     const { phone } = parse(z.object({ phone: Phone }), body);
+    // One code per minute per number: each SMS costs money and floods are a common abuse
+    const recent = await this.db.one(`SELECT 1 FROM otp_codes WHERE phone=$1 AND expires_at > now() + interval '4 minutes'`, [phone]);
+    if (recent) throw new HttpException('Wait a minute before asking for another code', HttpStatus.TOO_MANY_REQUESTS);
     const code = String(randomInt(100000, 1000000));
     await this.db.query(
       `INSERT INTO otp_codes (phone, code_hash, expires_at, attempts) VALUES ($1,$2, now() + interval '5 minutes', 0)
        ON CONFLICT (phone) DO UPDATE SET code_hash=$2, expires_at=now() + interval '5 minutes', attempts=0`,
       [phone, hash(phone + code)],
     );
-    await this.notify.sms(null, `Your Tow It code is ${code}. It expires in 5 minutes.`, phone);
+    await this.notify.sms(null, `Your Tow It code is ${code}. It expires in 5 minutes. Do not share it.`, phone, undefined, 300);
     return config.exposeOtp ? { sent: true, devCode: code } : { sent: true };
   }
 
